@@ -15,6 +15,26 @@ def encoded(data):
     return base64.urlsafe_b64encode(data).rstrip(b'=')
 
 
+class KeyConfigurationError(ValueError):
+    """Contains only fixed diagnostic codes, never credential text."""
+
+
+def signing_key():
+    value = os.environ.get('EAA_GATE_PRIVATE_KEY', '')
+    if not value.strip():
+        raise KeyConfigurationError('key_missing')
+    if r'\n' in value:
+        raise KeyConfigurationError('key_contains_literal_backslash_n')
+    lines = value.strip().splitlines()
+    if lines[0] == '-----BEGIN ENCRYPTED PRIVATE KEY-----' or any(line.startswith('Proc-Type: 4,ENCRYPTED') for line in lines):
+        raise KeyConfigurationError('key_is_encrypted')
+    endings = {'-----BEGIN RSA PRIVATE KEY-----': '-----END RSA PRIVATE KEY-----',
+               '-----BEGIN PRIVATE KEY-----': '-----END PRIVATE KEY-----'}
+    if lines[0] not in endings or lines[-1] != endings[lines[0]]:
+        raise KeyConfigurationError('key_pem_delimiters_invalid')
+    return value
+
+
 def installation_token(config, entry):
     if not isinstance(config.get('app_id'), int) or config['app_id'] <= 0:
         raise ValueError('App ID not configured')
@@ -24,8 +44,11 @@ def installation_token(config, entry):
     message = encoded(b'{"alg":"RS256","typ":"JWT"}') + b'.' + encoded(json.dumps({'iat':now-60,'exp':now+540,'iss':str(config['app_id'])}).encode())
     with tempfile.TemporaryDirectory(prefix='eaa-gate-key-') as name:
         key = pathlib.Path(name)/'key.pem'
-        key.write_text(os.environ['EAA_GATE_PRIVATE_KEY']); key.chmod(0o600)
-        signature = subprocess.run(['openssl','dgst','-sha256','-sign',str(key)],input=message,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=10).stdout
+        key.write_text(signing_key()); key.chmod(0o600)
+        try:
+            signature = subprocess.run(['openssl','dgst','-sha256','-sign',str(key)],input=message,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=10).stdout
+        except subprocess.CalledProcessError:
+            raise KeyConfigurationError('key_rejected_by_openssl') from None
     jwt = (message + b'.' + encoded(signature)).decode()
     body = json.dumps({'repository_ids':[entry['repository_id']], 'permissions':{'contents':'read','pull_requests':'read','checks':'write'}}).encode()
     url = f'https://api.github.com/app/installations/{entry["installation_id"]}/access_tokens'
@@ -73,6 +96,8 @@ if __name__=='__main__':
     except Exception as error:
         print('Trusted polling incomplete. No implicit approval; inspect privately.')
         print('Failure category: ' + type(error).__name__)
+        if isinstance(error, KeyConfigurationError):
+            print('Credential configuration: ' + str(error))
         if isinstance(error, urllib.error.HTTPError):
             print('HTTP status: ' + str(error.code))
         raise SystemExit(2)
