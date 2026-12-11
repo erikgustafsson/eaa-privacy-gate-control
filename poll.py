@@ -49,9 +49,12 @@ def main():
     if os.environ.get('GITHUB_REF') != 'refs/heads/main' or os.environ.get('GITHUB_EVENT_NAME') not in ('schedule','workflow_dispatch'):
         raise ValueError('Untrusted execution context')
     config=json.loads((gate.ROOT/'deployment.json').read_text()); gate.verify_runtime(config)
+    print('Runtime integrity verified')
     completed=0
     for repo,entry in config['repositories'].items():
+        print('Authenticating configured installation: ' + repo)
         token=installation_token(config,entry)
+        print('Installation authenticated')
         for page in range(1,11):
             prs=gate.api('GET',f'/repos/{repo}/pulls?state=open&base=main&per_page=100&page={page}',token)
             for pr in prs:
@@ -67,6 +70,9 @@ def main():
 
 if __name__=='__main__':
     try: main()
-    except Exception:
+    except Exception as error:
         print('Trusted polling incomplete. No implicit approval; inspect privately.')
+        print('Failure category: ' + type(error).__name__)
+        if isinstance(error, urllib.error.HTTPError):
+            print('HTTP status: ' + str(error.code))
         raise SystemExit(2)
