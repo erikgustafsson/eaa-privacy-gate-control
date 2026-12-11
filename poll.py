@@ -73,9 +73,14 @@ def main():
         raise ValueError('Untrusted execution context')
     config=json.loads((gate.ROOT/'deployment.json').read_text()); gate.verify_runtime(config)
     print('Runtime integrity verified')
+    sweep(config, list(config['repositories']), force=os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch')
+
+
+def sweep(config, repositories, force=False):
     completed = 0
     incomplete = 0
-    for repo, entry in config['repositories'].items():
+    for repo in repositories:
+        entry = config['repositories'][repo]
         try:
             print('Authenticating configured installation: ' + repo)
             token = installation_token(config, entry)
@@ -95,7 +100,7 @@ def main():
                         if pr['state'] != 'open' or pr['base']['ref'] != 'main':
                             continue
                         gate.validate_snapshot(pr, repo, entry['repository_id'])
-                        if os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' or not already_checked(repo, pr, token, config['app_id']):
+                        if force or not already_checked(repo, pr, token, config['app_id']):
                             gate.run_gate(config, repo, number, token, publish=True)
                             completed += 1
                     except Exception:
