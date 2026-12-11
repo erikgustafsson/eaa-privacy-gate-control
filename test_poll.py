@@ -47,4 +47,34 @@ class PollTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             poll.installation_token({'app_id':123},{'repository_id':1})
 
+class KeyTests(unittest.TestCase):
+    def test_fixed_codes_without_secret_content(self):
+        cases = [('', 'key_missing'), ('not a PEM', 'key_pem_delimiters_invalid'),
+                 (r'header\nbody', 'key_contains_literal_backslash_n'),
+                 ('-----BEGIN ENCRYPTED PRIVATE KEY-----\nsecret', 'key_is_encrypted'),
+                 ('-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nsecret', 'key_is_encrypted')]
+        for value, code in cases:
+            with self.subTest(code=code), patch.dict('os.environ', {'EAA_GATE_PRIVATE_KEY': value}):
+                with self.assertRaises(poll.KeyConfigurationError) as caught: poll.signing_key()
+                self.assertEqual(str(caught.exception), code)
+
+    def test_generated_pem_signs_without_contacting_github(self):
+        import subprocess
+        key = subprocess.run(['openssl', 'genrsa', '2048'], capture_output=True, check=True).stdout.decode()
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self): return b'{"token":"synthetic-token"}'
+        with patch.dict('os.environ', {'EAA_GATE_PRIVATE_KEY': key}), patch.object(poll.urllib.request, 'build_opener') as opener:
+            opener.return_value.open.return_value = Response()
+            self.assertEqual(poll.installation_token({'app_id': 123}, {'installation_id': 123, 'repository_id': 1}), 'synthetic-token')
+            request = opener.return_value.open.call_args.args[0]
+            self.assertTrue(request.get_header('Authorization').startswith('Bearer '))
+
+    def test_invalid_key_body_reports_only_fixed_code(self):
+        with patch.dict('os.environ', {'EAA_GATE_PRIVATE_KEY': '-----BEGIN PRIVATE KEY-----\nsynthetic-invalid-data\n-----END PRIVATE KEY-----'}):
+            with self.assertRaises(poll.KeyConfigurationError) as caught:
+                poll.installation_token({'app_id':123}, {'installation_id':123, 'repository_id':1})
+            self.assertEqual(str(caught.exception), 'key_rejected_by_openssl')
+
 if __name__=='__main__':unittest.main()
