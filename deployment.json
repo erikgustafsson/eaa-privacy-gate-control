@@ -1,0 +1,18 @@
+{
+  "app_id": 6166888,
+  "check_name": "EAA Privacy Gate",
+  "runtime_sha256": {
+    "scanner.py": "7cb4d7648cda52b33c4aaf101f5ca58b835969db10081b2eb81437dfeb866855",
+    "policy.json": "1789473469638dc4c2fec95d6b6878010c4caef1bc827647e95f4587ec545050"
+  },
+  "repositories": {
+    "erikgustafsson/en-301-549-resources-and-eaa-monitoring-testing": {
+      "repository_id": 1382986171,
+      "installation_id": 191648934
+    },
+    "Nordic-Accessibility-Community-Group/en-301-549-resources-and-eaa-monitoring": {
+      "repository_id": 887141910,
+      "installation_id": 191649171
+    }
+  }
+}

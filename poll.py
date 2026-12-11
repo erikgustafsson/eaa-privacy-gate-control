@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Trusted control repository only. No PR workflow invokes this runner."""
+import base64
+import json
+import os
+import pathlib
+import subprocess
+import tempfile
+import time
+import urllib.request
+import gate
+
+
+def encoded(data):
+    return base64.urlsafe_b64encode(data).rstrip(b'=')
+
+
+def installation_token(config, entry):
+    if not isinstance(config.get('app_id'), int) or config['app_id'] <= 0:
+        raise ValueError('App ID not configured')
+    if not isinstance(entry.get('installation_id'), int) or entry['installation_id'] <= 0:
+        raise ValueError('Installation not configured')
+    now = int(time.time())
+    message = encoded(b'{"alg":"RS256","typ":"JWT"}') + b'.' + encoded(json.dumps({'iat':now-60,'exp':now+540,'iss':str(config['app_id'])}).encode())
+    with tempfile.TemporaryDirectory(prefix='eaa-gate-key-') as name:
+        key = pathlib.Path(name)/'key.pem'
+        key.write_text(os.environ['EAA_GATE_PRIVATE_KEY']); key.chmod(0o600)
+        signature = subprocess.run(['openssl','dgst','-sha256','-sign',str(key)],input=message,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=10).stdout
+    jwt = (message + b'.' + encoded(signature)).decode()
+    body = json.dumps({'repository_ids':[entry['repository_id']], 'permissions':{'contents':'read','pull_requests':'read','checks':'write'}}).encode()
+    url = f'https://api.github.com/app/installations/{entry["installation_id"]}/access_tokens'
+    request = urllib.request.Request(url,data=body,headers={'Accept':'application/vnd.github+json','Authorization':'Bearer '+jwt,'X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json','User-Agent':'eaa-privacy-gate'},method='POST')
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs): return None
+    with urllib.request.build_opener(NoRedirect).open(request,timeout=30) as response:
+        result=json.load(response)
+    return result['token']
+
+
+def already_checked(repo, pr, token, app_id):
+    route = f'/repos/{repo}/commits/{pr["head"]["sha"]}/check-runs?check_name=EAA%20Privacy%20Gate&filter=latest&per_page=100'
+    runs = gate.api('GET',route,token)['check_runs']
+    version = gate.check_version(pr['base']['sha'])
+    return any(r['app']['id']==app_id and r['name']==gate.CHECK_NAME and r.get('external_id')==version and r['status']=='completed' and r.get('conclusion') in ('success','failure') for r in runs)
+
+
+def main():
+    # These are defence in depth. The external environment must also allow only main.
+    if os.environ.get('GITHUB_REF') != 'refs/heads/main' or os.environ.get('GITHUB_EVENT_NAME') not in ('schedule','workflow_dispatch'):
+        raise ValueError('Untrusted execution context')
+    config=json.loads((gate.ROOT/'deployment.json').read_text()); gate.verify_runtime(config)
+    completed=0
+    for repo,entry in config['repositories'].items():
+        token=installation_token(config,entry)
+        for page in range(1,11):
+            prs=gate.api('GET',f'/repos/{repo}/pulls?state=open&base=main&per_page=100&page={page}',token)
+            for pr in prs:
+                gate.validate_snapshot(pr,repo,entry['repository_id'])
+                if os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' or not already_checked(repo,pr,token,config['app_id']):
+                    gate.run_gate(config,repo,pr['number'],token,publish=True)
+                    completed+=1
+            if len(prs)<100: break
+        else:
+            raise ValueError('Pagination limit: incomplete polling')
+    print(f'Trusted checks completed: {completed}')
+
+
+if __name__=='__main__':
+    try: main()
+    except Exception:
+        print('Trusted polling incomplete. No implicit approval; inspect privately.')
+        raise SystemExit(2)

@@ -1,0 +1,27 @@
+# Intended only for a NEW, separately protected public control repository.
+# Not installed or active. Do not copy into either monitored repository.
+name: Trusted EAA privacy checks
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/15 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: trusted-eaa-privacy-checks
+  cancel-in-progress: false
+jobs:
+  trusted-gate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: privacy-gate-controller
+    steps:
+      - name: Checkout protected controller only
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check open PRs with dedicated App identity
+        env:
+          EAA_GATE_PRIVATE_KEY: ${{ secrets.KONTROLLKOD }}
+        run: python3 poll.py
