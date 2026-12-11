@@ -73,22 +73,50 @@ def main():
         raise ValueError('Untrusted execution context')
     config=json.loads((gate.ROOT/'deployment.json').read_text()); gate.verify_runtime(config)
     print('Runtime integrity verified')
-    completed=0
-    for repo,entry in config['repositories'].items():
-        print('Authenticating configured installation: ' + repo)
-        token=installation_token(config,entry)
-        print('Installation authenticated')
-        for page in range(1,11):
-            prs=gate.api('GET',f'/repos/{repo}/pulls?state=open&base=main&per_page=100&page={page}',token)
-            for pr in prs:
-                gate.validate_snapshot(pr,repo,entry['repository_id'])
-                if os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' or not already_checked(repo,pr,token,config['app_id']):
-                    gate.run_gate(config,repo,pr['number'],token,publish=True)
-                    completed+=1
-            if len(prs)<100: break
-        else:
-            raise ValueError('Pagination limit: incomplete polling')
-    print(f'Trusted checks completed: {completed}')
+    sweep(config, list(config['repositories']), force=os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch')
+
+
+def sweep(config, repositories, force=False):
+    completed = 0
+    incomplete = 0
+    for repo in repositories:
+        entry = config['repositories'][repo]
+        try:
+            print('Authenticating configured installation: ' + repo)
+            token = installation_token(config, entry)
+            print('Installation authenticated')
+            for page in range(1, 11):
+                prs = gate.api('GET', f'/repos/{repo}/pulls?state=open&base=main&per_page=100&page={page}', token)
+                for listed in prs:
+                    try:
+                        number = listed['number']
+                        if type(number) is not int or number < 1:
+                            raise ValueError('Invalid PR number')
+                        # Re-fetch: a PR may close or change base after listing.
+                        pr = gate.api('GET', f'/repos/{repo}/pulls/{number}', token)
+                        target = pr['base']['repo']
+                        if target['id'] != entry['repository_id'] or target['full_name'] != repo:
+                            raise ValueError('Repository identity mismatch')
+                        if pr['state'] != 'open' or pr['base']['ref'] != 'main':
+                            continue
+                        gate.validate_snapshot(pr, repo, entry['repository_id'])
+                        if force or not already_checked(repo, pr, token, config['app_id']):
+                            gate.run_gate(config, repo, number, token, publish=True)
+                            completed += 1
+                    except Exception:
+                        # Do not let a race or failed PR prevent unrelated checks.
+                        incomplete += 1
+                        print('One PR could not be checked; continuing. No implicit approval.')
+                if len(prs) < 100:
+                    break
+            else:
+                raise ValueError('Pagination limit: incomplete polling')
+        except Exception:
+            incomplete += 1
+            print('One repository sweep incomplete; continuing. No implicit approval.')
+    print(f'Trusted checks completed: {completed}; incomplete operations: {incomplete}')
+    if incomplete:
+        raise ValueError('Incomplete sweep; recovery run required')
 
 
 if __name__=='__main__':

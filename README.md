@@ -1,27 +1,76 @@
 # EAA Privacy Gate
 
-Independent personal-data review for the testing and live EAA research repositories. The GitHub App reads pull requests and publishes checks; it cannot modify repository content or merge pull requests.
+Independent personal-data checks for the testing and live research repositories.
+The existing GitHub App reads PRs and publishes checks; it cannot edit content or
+merge. Its existing permissions and installations remain unchanged.
 
-The controller scans Git objects as data. It never checks out or executes code from a monitored pull request. Checker and policy changes require separate trusted maintenance.
+## Event-driven operation
 
-## Operation
+A secret-free PR signal starts a `workflow_run` job from protected default main
+in each monitored repository. That job checks out only a reviewed, full-SHA-pinned
+release of this controller and runs `event.py`. No candidate code, artifact or
+cache is executed. Pushes to main recheck open PRs against the changed base.
 
-Runs from protected main manually and every fifteen minutes. GitHub may delay scheduled runs. Missing or failed checks must block merging. Configure the required check as `EAA Privacy Gate` from the dedicated GitHub App ID, with an up-to-date base required. A matching name from GitHub Actions is not sufficient.
+`event.py` validates the repository ID, workflow path, main ref, event type and
+checked-out controller SHA before authentication. It obtains a short-lived App
+installation token scoped to that repository: Contents read, Pull requests read
+and Checks write. It re-fetches open PRs instead of trusting event-supplied refs.
+Checks remain named `EAA Privacy Gate`, required from App 6166888, with strict base
+updates. A same-named GitHub Actions job is not sufficient.
 
-Store the App key only in environment `privacy-gate-controller`, restricted to branch main with no tag or pull-request access. Do not use repository-wide secrets. The App must be installed only on the two monitored repositories, not on this controller.
+The controller's own main-only workflow remains available for manual recovery.
+Its existing timer is retained temporarily until both event paths pass live
+activation tests; remove it in a separate reviewed change afterwards. A failure
+on one PR or repository does not prevent unrelated checks; incomplete operations
+fail the run visibly. Retrying uses current GitHub state.
 
-## Policy changes
+## Credentials and trust
 
-Freeze merges in both monitored repositories before updating controller code or policy. Force a manual rerun for every open PR after the change and confirm current results before releasing the freeze. GitHub does not inspect the external version identifier when enforcing a required check.
+Store the existing App key as `KONTROLLKOD` in each monitored repository's
+`privacy-gate-dispatch` environment, allowing **branch main only**, no tags or
+PR refs, and no administrator bypass. This environment name is retained from
+setup; it now runs the App check directly. The controller's original key stays
+in `privacy-gate-controller`, also restricted to main. Never use repository-wide
+secrets. No personal token, new App permission or external server is required.
 
-A completed technical failure needs a manual rerun if head, base and controller have not changed. Scheduled polling reuses completed results.
+GitHub cannot read back or automatically share an existing encrypted secret
+between these repositories. The maintainer must enter the existing saved PEM
+through a private channel; never expose it in chat, logs or command arguments.
+Installation tokens are short-lived and scoped, but the private key itself can
+authenticate the App's configured installations. Therefore both protected main
+workflows and their environment administrators become trusted credential holders.
+An unmerged PR must never have access to those environments.
 
-## Limits
+## Rollout and maintenance
 
-Heuristic findings require human review. They are not a complete audit of personal data. Retired commit fingerprints prevent reintroduction of original history, but copied or rewritten text still requires content review. File contents, names and email addresses are not printed in check reports.
+1. Maintainer reviews and merges the controller runner first, retaining cron.
+2. Pin monitored-repository workflow drafts to the reviewed controller release
+   on main; verify its ancestry/content after merge, including squash merges.
+3. Install the existing App key in the prepared main-only environments.
+4. Maintainer merges testing first. Verify automatic creation, push, reopen,
+   simultaneous PRs, closure/change during scanning and missing-signal cases.
+5. Repeat for live, keeping existing fork-approval policies. Verify actual App
+   results on current heads, not just successful signal jobs. Close fixtures
+   without merging. Only then remove cron in a separate reviewed controller PR.
 
-This repository contains controller source, synthetic tests and commit fingerprints only. Do not add research records, original names, credentials or backups.
+Use the monitored repositories' `.github/agents/privacy-gate-events.md` for the
+activation checklist. Retain all backups and human merge approval. Freeze merges
+while changing checker/policy versions, refresh all open-PR results and verify the
+current versions before releasing the freeze. Required-check rules do not inspect
+our external version identifier. Do not silently advance the pinned release.
 
-## Tests
+## Limits and tests
 
-Run `python3 test_gate.py`, `python3 test_poll.py` and `python3 test_isolation.py`.
+Heuristics are not a complete personal-data audit. Retired-history fingerprints
+prevent reintroduction of original history; copied text needs content review.
+Findings never print matched values or file contents. Missing or failed checks
+must block merging. Fork workflow approval or a removed signal can delay a check;
+these conditions do not confer App approval. Manual recovery remains available.
+
+Run `python3 -m unittest test_gate test_poll test_isolation test_event_sweep test_event`.
+This repository contains controller source, synthetic tests and fingerprints only;
+never add research records, original names, credentials or backups.
+
+The workflow verifies that its pinned controller commit is an ancestor of the
+controller main fetched at checkout before exposing the App key. An unmerged
+controller commit or an obsolete pin after squash merge fails this release gate.
