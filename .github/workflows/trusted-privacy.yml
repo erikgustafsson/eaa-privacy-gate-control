@@ -1,10 +1,7 @@
-# Intended only for a NEW, separately protected public control repository.
-# Not installed or active. Do not copy into either monitored repository.
+# Runs only from this protected controller; never copy into monitored repositories.
 name: Trusted EAA privacy checks
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '*/15 * * * *'
 permissions:
   contents: read
 concurrency:
