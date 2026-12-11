@@ -24,7 +24,7 @@ This repository contains controller source, synthetic tests and commit fingerpri
 
 ## Tests
 
-Run `python3 test_gate.py`, `python3 test_poll.py` and `python3 test_isolation.py`.
+Run `python3 test_gate.py`, `python3 test_poll.py` `python3 test_isolation.py` and `python3 test_event_sweep.py`.
 
 ## Event relay deployment
 
