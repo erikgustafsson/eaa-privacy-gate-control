@@ -18,11 +18,11 @@ and Checks write. It re-fetches open PRs instead of trusting event-supplied refs
 Checks remain named `EAA Privacy Gate`, required from App 6166888, with strict base
 updates. A same-named GitHub Actions job is not sufficient.
 
-The controller's own main-only workflow remains available for manual recovery.
-Its existing timer is retained temporarily until both event paths pass live
-activation tests; remove it in a separate reviewed change afterwards. A failure
-on one PR or repository does not prevent unrelated checks; incomplete operations
-fail the run visibly. Retrying uses current GitHub state.
+The controller's own main-only workflow is manual recovery only; it has no
+scheduled trigger. Automatic checks run through the monitored repositories'
+event-driven workflows. A failure on one PR or repository does not prevent
+unrelated checks; incomplete operations fail the run visibly. Retrying uses
+current GitHub state.
 
 ## Credentials and trust
 
