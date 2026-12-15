@@ -3,8 +3,10 @@
 import argparse
 import difflib
 import hashlib
+import importlib.util
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -18,6 +20,12 @@ NAME = re.compile(r'(?i:reply from|response from|signed by|contact person|named 
 CANDIDATE = re.compile(WORD + r'(?:\s+' + WORD + r'){1,4}')
 RULES = [('email-address', EMAIL), ('phone-number', PHONE), ('possible-personal-id', ID)]
 MAX_BYTES = 2_000_000
+
+# Resolve only the adjacent, pinned controller module, including under Python -I.
+# Never import a helper from the candidate repository or current working directory.
+_pptx_spec = importlib.util.spec_from_file_location('trusted_pptx_reader', Path(__file__).with_name('pptx_reader.py'))
+_pptx = importlib.util.module_from_spec(_pptx_spec)
+_pptx_spec.loader.exec_module(_pptx)
 
 
 def digest(value):
@@ -106,6 +114,23 @@ def scan(repo, base, head, policy):
             path = raw.decode('utf-8', 'surrogateescape')
             new, old = blob(repo, commit, path), blob(repo, parent, path)
             if new == b'':
+                continue
+            if path.lower().endswith('.pptx'):
+                try:
+                    if new is None:
+                        raise _pptx.IncompletePptx('resource-limit')
+                    segments = _pptx.extract_pptx(new)
+                    for part, text in segments:
+                        for n, line in enumerate(text.splitlines(), 1):
+                            before = len(findings)
+                            inspect(line, path + '::pptx/' + part, commit, n)
+                            # Publish only hashed positions, never ZIP names or text.
+                            for finding in findings[before:]:
+                                finding['file_id'] = digest(path)[:12]
+                                finding['part_id'] = digest(part)[:12]
+                except _pptx.IncompletePptx as error:
+                    findings.append({'kind': 'unscanned-file', 'commit': commit,
+                                     'file_id': digest(path)[:12], 'reason': error.code})
                 continue
             try:
                 if new is None or old is None or b'\0' in new or b'\0' in old:

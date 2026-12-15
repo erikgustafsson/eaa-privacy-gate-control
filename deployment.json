@@ -2,8 +2,9 @@
   "app_id": 6166888,
   "check_name": "EAA Privacy Gate",
   "runtime_sha256": {
-    "scanner.py": "7cb4d7648cda52b33c4aaf101f5ca58b835969db10081b2eb81437dfeb866855",
-    "policy.json": "1789473469638dc4c2fec95d6b6878010c4caef1bc827647e95f4587ec545050"
+    "scanner.py": "84e0048ee034d8f9b9725d9e157cc8ef70245f129d21f0aa7f2a1e60e19c7605",
+    "policy.json": "04d3dc2055a0b01373a21fa5bbd92d66ef3f9c0e74239b6009e701a3db967543",
+    "pptx_reader.py": "3cd5b12e9e466693a68f5348168dacc4fab7781e576ec44428b7ab5a723390d2"
   },
   "repositories": {
     "erikgustafsson/en-301-549-resources-and-eaa-monitoring-testing": {

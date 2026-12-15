@@ -106,6 +106,11 @@ class GateTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.run_gate()
         self.assertEqual(self.writes,[])
 
+    def test_changed_pptx_reader_rejected_before_publication(self):
+        self.config['runtime_sha256']['pptx_reader.py']='0'*64
+        with self.assertRaises(ValueError): self.run_gate()
+        self.assertEqual(self.writes,[])
+
     def test_missing_history_guard_cannot_succeed(self):
         self.result['retired_history_guard_active']=False
         self.assertEqual(self.run_gate()['conclusion'],'failure')
