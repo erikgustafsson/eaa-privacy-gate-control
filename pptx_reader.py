@@ -315,14 +315,65 @@ def _relationships(name, root, parts):
         _fail('invalid-package')
 
 
-def _image_dimensions(data, image_type):
+def _validate_png_stream(chunks, width, height, depth, colour, interlace, deadline):
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour]
+    bits_per_pixel = channels * depth
+    passes = ((0, 0, 1, 1),) if not interlace else (
+        (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+        (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2),
+    )
+    expected = 0
+    for x_start, y_start, x_step, y_step in passes:
+        columns = max(0, (width - x_start + x_step - 1) // x_step)
+        rows = max(0, (height - y_start + y_step - 1) // y_step)
+        if columns and rows:
+            # Each scanline has one filter byte and tightly packed samples.
+            expected += rows * (1 + (columns * bits_per_pixel + 7) // 8)
+    decoder = zlib.decompressobj()
+    decoded = 0
+
+    def consume(piece):
+        nonlocal decoded
+        _deadline_check(deadline)
+        output = decoder.decompress(piece, min(65536, expected - decoded + 1))
+        decoded += len(output)
+        if decoded > expected or decoder.unused_data:
+            _fail('invalid-image')
+        return len(output)
+
+    try:
+        for chunk in chunks:
+            for offset in range(0, len(chunk), 32768):
+                pending = chunk[offset:offset + 32768]
+                while pending:
+                    if decoder.eof:
+                        _fail('invalid-image')
+                    previous_size = len(pending)
+                    produced = consume(pending)
+                    pending = decoder.unconsumed_tail
+                    if not produced and len(pending) == previous_size:
+                        _fail('invalid-image')
+        # Drain only bounded output; flush() could allocate an unbounded result.
+        while not decoder.eof and consume(b''):
+            pass
+        if not decoder.eof or decoder.unused_data or decoder.unconsumed_tail or decoded != expected:
+            _fail('invalid-image')
+    except zlib.error:
+        _fail('invalid-image')
+
+
+def _image_dimensions(data, image_type, deadline=None):
+    if deadline is None:
+        deadline = time.monotonic() + TOTAL_TIMEOUT_SECONDS
     if image_type == 'png':
         if not data.startswith(PNG_SIGNATURE):
             _fail('invalid-image')
         offset, dimensions, image_data, ended = 8, None, False, False
         seen_chunks = set()
+        idat_chunks, idat_closed = [], False
         chunks = 0
         while offset < len(data):
+            _deadline_check(deadline)
             chunks += 1
             if chunks > 10_000 or offset + 12 > len(data):
                 _fail('invalid-image')
@@ -376,7 +427,12 @@ def _image_dimensions(data, image_type):
             if kind == b'hIST' and (not size or size > 512 or size % 2):
                 _fail('invalid-image')
             if kind == b'IDAT':
+                if idat_closed:
+                    _fail('invalid-image')
                 image_data = True
+                idat_chunks.append(payload)
+            elif image_data:
+                idat_closed = True
             if kind == b'IEND':
                 if size or end != len(data):
                     _fail('invalid-image')
@@ -453,6 +509,8 @@ def _image_dimensions(data, image_type):
     width, height = dimensions
     if not width or not height or max(width, height) > MAX_DIMENSION or width * height > MAX_PIXELS:
         _fail('resource-limit')
+    if image_type == 'png':
+        _validate_png_stream(idat_chunks, width, height, depth, colour, interlace, deadline)
     return width * height
 
 
@@ -533,7 +591,7 @@ def extract_pptx(data, ocr=None):
                 if len(images) >= MAX_IMAGES:
                     _fail('resource-limit')
                 image_type = 'png' if extension == 'png' else 'jpeg'
-                total_pixels += _image_dimensions(content, image_type)
+                total_pixels += _image_dimensions(content, image_type, deadline)
                 if total_pixels > MAX_TOTAL_PIXELS:
                     _fail('resource-limit')
                 images.append((name, content, image_type))

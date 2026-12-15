@@ -49,13 +49,15 @@ def pptx(extra=None, compression=zipfile.ZIP_STORED):
     return output.getvalue()
 
 
-def png(width=1, height=1, extra_chunks=()):
+def png(width=1, height=1, extra_chunks=(), *, raw=b'\0\x80', depth=8, colour=0, interlace=0, idat_parts=None):
     def chunk(kind, payload):
         return struct.pack('>I', len(payload)) + kind + payload + struct.pack('>I', zlib.crc32(kind + payload) & 0xffffffff)
-    header = struct.pack('>IIBBBBB', width, height, 8, 0, 0, 0, 0)
+    header = struct.pack('>IIBBBBB', width, height, depth, colour, 0, 0, interlace)
+    if idat_parts is None:
+        idat_parts = [zlib.compress(raw)]
     return (reader.PNG_SIGNATURE + chunk(b'IHDR', header)
             + b''.join(chunk(kind, payload) for kind, payload in extra_chunks)
-            + chunk(b'IDAT', zlib.compress(b'\0\x80')) + chunk(b'IEND', b''))
+            + b''.join(chunk(b'IDAT', content) for content in idat_parts) + chunk(b'IEND', b''))
 
 
 def jpeg():
@@ -204,6 +206,52 @@ class PptxReaderTests(unittest.TestCase):
         self.assert_incomplete(pptx({'ppt/media/image.png': bytes(invalid)}), 'invalid-image')
         animated = png(extra_chunks=[(b'acTL', struct.pack('>II', 2, 0))])
         self.assert_incomplete(pptx({'ppt/media/image.png': animated}), 'unsupported-image')
+
+    def test_png_idat_trailer_second_stream_and_incomplete_stream_fail_before_ocr(self):
+        stream = zlib.compress(b'\0\x80')
+        cases = (
+            [stream + b'synthetic@example.invalid'],
+            [stream, b'synthetic@example.invalid'],
+            [stream + zlib.compress(b'synthetic@example.invalid')],
+            [stream, zlib.compress(b'synthetic@example.invalid')],
+            [stream[:-1]],
+        )
+        for number, compressed in enumerate(cases):
+            with self.subTest(case=number):
+                image = png(idat_parts=compressed)
+                self.assert_incomplete(pptx({'ppt/media/image.png': image}), 'invalid-image',
+                                       ocr=lambda *_: self.fail('Malformed PNG reached OCR'))
+
+    def test_png_one_stream_can_span_multiple_idat_chunks(self):
+        stream = zlib.compress(b'\0\x80')
+        image = png(idat_parts=[stream[:2], stream[2:5], b'', stream[5:], b''])
+        result = reader.extract_pptx(pptx({'ppt/media/image.png': image}), ocr=lambda *_: 'synthetic OCR')
+        self.assertIn(('ppt/media/image.png', 'synthetic OCR'), result)
+
+    def test_png_expected_decoded_size_is_enforced_with_bounded_output(self):
+        for raw in (b'\0', b'\0\x80\x80', b'\0' * 200_000):
+            with self.subTest(size=len(raw)):
+                self.assert_incomplete(pptx({'ppt/media/image.png': png(raw=raw)}), 'invalid-image')
+        # Four 16-bit RGBA samples plus one filter byte per scanline.
+        image = png(2, 2, depth=16, colour=6, raw=b'\0' * 34)
+        self.assertEqual(reader._image_dimensions(image, 'png'), 4)
+        # One-bit samples use a rounded-up byte count per scanline.
+        image = png(9, 2, depth=1, raw=b'\0' * 6)
+        self.assertEqual(reader._image_dimensions(image, 'png'), 18)
+
+    def test_png_adam7_expected_decoded_size_includes_each_pass_filter_row(self):
+        # 8x8, eight-bit greyscale: 64 sample bytes and 15 filter bytes.
+        image = png(8, 8, interlace=1, raw=b'\0' * 79)
+        self.assertEqual(reader._image_dimensions(image, 'png'), 64)
+        # A 1x1 image contributes only to the first Adam7 pass.
+        self.assertEqual(reader._image_dimensions(png(interlace=1), 'png'), 1)
+        self.assert_incomplete(pptx({'ppt/media/image.png': png(8, 8, interlace=1, raw=b'\0' * 78)}), 'invalid-image')
+
+    def test_png_decompression_checks_shared_deadline(self):
+        with patch.object(reader.time, 'monotonic', side_effect=[0, 2]):
+            with self.assertRaises(reader.IncompletePptx) as caught:
+                reader._validate_png_stream([zlib.compress(b'\0' * 200_000)], 9999, 20, 8, 0, 0, 1)
+        self.assertEqual(caught.exception.code, 'timeout')
 
     def test_png_text_exif_icc_and_unknown_metadata_fail_closed(self):
         for kind in (b'tEXt', b'zTXt', b'iTXt', b'eXIf', b'iCCP', b'zzZZ'):
