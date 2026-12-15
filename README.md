@@ -43,15 +43,15 @@ An unmerged PR must never have access to those environments.
 
 ## Rollout and maintenance
 
-1. Maintainer reviews and merges the controller runner first, retaining cron.
-2. Pin monitored-repository workflow drafts to the reviewed controller release
-   on main; verify its ancestry/content after merge, including squash merges.
-3. Install the existing App key in the prepared main-only environments.
-4. Maintainer merges testing first. Verify automatic creation, push, reopen,
-   simultaneous PRs, closure/change during scanning and missing-signal cases.
-5. Repeat for live, keeping existing fork-approval policies. Verify actual App
-   results on current heads, not just successful signal jobs. Close fixtures
-   without merging. Only then remove cron in a separate reviewed controller PR.
+1. Maintainer reviews and merges each controller release first.
+2. Pin monitored-repository workflow drafts to that reviewed release on main;
+   verify its ancestry/content after merge, including squash merges.
+3. Retain the existing App key and main-only environments.
+4. Maintainer merges testing first and verifies fresh automatic App results on
+   current PR heads and bases, including failure and changed-head cases.
+5. Repeat for live, keeping existing fork-approval policies. Signal-job success
+   alone is not App approval. Manual recovery remains available; no schedule is
+   restored by a release update.
 
 Use the monitored repositories' `.github/agents/privacy-gate-events.md` for the
 activation checklist. Retain all backups and human merge approval. Freeze merges
@@ -67,10 +67,103 @@ Findings never print matched values or file contents. Missing or failed checks
 must block merging. Fork workflow approval or a removed signal can delay a check;
 these conditions do not confer App approval. Manual recovery remains available.
 
-Run `python3 -m unittest test_gate test_poll test_isolation test_event_sweep test_event`.
+Run `python3 -m unittest discover -v`. Credential-free `Controller tests` runs
+these tests on pull requests, including a real OCR test on a synthetic image.
+That test workflow has no App key, protected environment or Checks-write
+permission and cannot issue an `EAA Privacy Gate` approval.
 This repository contains controller source, synthetic tests and fingerprints only;
 never add research records, original names, credentials or backups.
 
 The workflow verifies that its pinned controller commit is an ancestor of the
 controller main fetched at checkout before exposing the App key. An unmerged
 controller commit or an obsolete pin after squash merge fails this release gate.
+
+## Reviewed catalogue exceptions
+
+The December 2026 proposal adds ten unique fingerprints covering twelve false
+positive occurrences in testing PR #135. They identify official SNV catalogue
+URLs containing the EN standard number and edition. Each exception matches only
+its category, complete line and repository-relative path. It is not a pattern
+exemption and does not permit other standard-looking numbers automatically.
+Identical reviewed lines at those paths can match in either monitored repository
+and later commits; exceptions are not restricted to a PR, commit or line number.
+Any changed line, path or category requires another review. The 1,668 retired
+commit fingerprints are unchanged.
+
+## Read-only PowerPoint checks
+
+Ordinary `.pptx` files are read as bounded ZIP/XML data from Git objects, in every
+new commit. The controller reads slide text, including groups and tables, notes,
+comments, properties, alternate text and relationship targets. It joins runs in
+paragraphs and inspects every embedded PNG/JPEG, including unused images, using
+local Tesseract OCR with English and Swedish language data. No document is edited,
+no language/style assessment is performed and no external AI service is used.
+Hyperlinks are not visited; macros, Office applications and candidate code are
+never executed.
+
+The trusted workflows use Ubuntu 24.04 and pinned Ubuntu packages for Tesseract
+5.3.4 and its language data, installed before the App key is exposed. Source:
+[Ubuntu OCR package](https://packages.ubuntu.com/en/noble/tesseract-ocr).
+The adjacent PPTX and ICC parsers are included in runtime integrity checks and result versioning;
+an identically named file in a candidate repository is never imported.
+
+Existing 2 MB input limits remain. Additional archive, XML, image pixel, output
+and timeout limits apply. Missing/failed OCR, an empty OCR result, malformed or
+encrypted content, unsupported media, external images, embedded objects, macros
+and exceeded limits produce `unscanned-file`; they cannot receive a clean result.
+Unparsed image metadata, unsupported ICC fields, XML comments/processing
+instructions and ZIP comments/trailing payloads also require review.
+Older `.ppt` and macro-enabled `.pptm` files remain unsupported. Decorative images
+without detectable text can therefore require manual review. OCR does not identify
+faces or establish that every name is personal data. Existing signal heuristics
+and human review still apply; successful extraction is not a complete privacy audit.
+OCR reads rendered text, not data deliberately concealed inside pixel or image
+compression streams. This is not a steganography detector.
+
+### ICC metadata inside PNG images
+
+The reader separately inspects the PNG iCCP profile name and supported ICC v2/v4
+metadata, including every localized or legacy description and copyright string.
+It validates the bounded compressed stream, header, tag table, data extents,
+permitted exact aliases, numeric layouts and zero padding. Supported Apple display
+extensions include localized descriptions, gamma data and make/model metadata.
+Unknown tag/type pairs remain unread even when their text can be extracted.
+
+A populated device serial is reported as `device-identifier`, separately from
+unread locations reported as `unscanned-file`. These are review signals, not proof
+that an individual is identifiable. Neither is silently approved. Other readable
+metadata and image OCR are retained for review when a field remains unsupported.
+The compatibility text-only extraction API still rejects incomplete extraction.
+No profile-wide or filename exception is added, and source image/PPTX bytes are
+never rewritten or normalized.
+
+Each decoded profile is limited to 1 MiB, with a 4 MiB document-wide budget counting
+repeated profiles. Tag, localized-record, decoded-text and deadline limits apply.
+The trusted ICC helper is pinned and integrity-checked with the other runtime
+files; a candidate repository's helper cannot replace it.
+
+Live PR #112 contains two identical display profiles with a populated device serial
+field and an unresolved private `vcgp` payload. The current source investigation
+has not established a complete `vcgp` layout; it remains blocking. No presentation
+approval follows from reading the supported fields.
+
+Format evidence: [PNG iCCP](https://www.w3.org/TR/png/#11iCCP),
+[ICC v2](https://archive.color.org/specification/ICC.1-2001-04.pdf),
+[ICC v4](https://archive.color.org/specifications/ICC.1-2022-05.pdf), and the
+[ICC tag registry](https://registry.color.org/tag-signatures/).
+Apple private structures are documented by the public ColorSync SDK declarations
+`CMMakeAndModelType`, `CMVideoCardGammaType` and `CMNativeDisplayInfoType`.
+The [ICC project's own visualization code](https://github.com/InternationalColorConsortium/iccDEV/blob/909e26d47443bd5786667d7f6f1a431f9c10000b/Tools/CmdLine/IccProfileVisualize/iccProfileVisualize.cpp#L1921)
+also leaves Apple `vcgp` structure handling unimplemented; guesses about gamma
+provenance are not sufficient to approve its payload.
+
+Only categories, hashed locations and fingerprints are reported. Extracted text,
+images, original filenames and matched values are not written to check logs or
+artifacts. Temporary OCR inputs are deleted after processing.
+
+For this rollout, review the controller first, then finalize both workflow pins to
+the actual merged release. If squash/rebase changes its SHA, update the draft pins
+before merging them. Keep other merges paused during activation, allow old runs
+to finish, activate testing first and verify fresh App results on current heads
+and bases before live. Do not manually dispatch this controller's recovery job
+during the staged rollout: it uses controller main for both repositories.

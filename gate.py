@@ -37,11 +37,11 @@ def api(method, path, token, body=None):
 
 
 def check_version(base):
-    return 'eaa-gate:' + base + ':' + sha(b''.join((ROOT / name).read_bytes() for name in ('gate.py', 'scanner.py', 'policy.json')))
+    return 'eaa-gate:' + base + ':' + sha(b''.join((ROOT / name).read_bytes() for name in ('gate.py', 'scanner.py', 'pptx_reader.py', 'icc_reader.py', 'policy.json')))
 
 
 def verify_runtime(config):
-    for name in ('scanner.py', 'policy.json'):
+    for name in ('scanner.py', 'pptx_reader.py', 'icc_reader.py', 'policy.json'):
         if sha((ROOT / name).read_bytes()) != config['runtime_sha256'][name]:
             raise ValueError('Runtime integrity mismatch')
     policy = json.loads((ROOT / 'policy.json').read_text())
@@ -72,7 +72,7 @@ def payload(report, stale=False):
         conclusion, description = 'failure', 'Review required. Matched values and file names are not included.'
     else:
         conclusion, description = 'success', 'No supported-pattern findings. Human review remains required.'
-    allowed = {'retired-history', 'base-update-required', 'email-address', 'phone-number', 'possible-personal-id', 'possible-correspondent-name', 'unscanned-file'}
+    allowed = {'retired-history', 'base-update-required', 'email-address', 'phone-number', 'possible-personal-id', 'possible-correspondent-name', 'unscanned-file', 'device-identifier'}
     counts = {}
     for item in findings:
         kind = item.get('kind')

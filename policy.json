@@ -1671,5 +1671,66 @@
     "ffb78f9ac97feda1aff698cc50ffbf2cdabd70182afc6009fcf97fb5fcd9384f",
     "ffcc69064134e0ec1efc9471049885bd393f49dc3665ee714dcd272577454949"
   ],
-  "approved_findings": []
+  "approved_findings": [
+    {
+      "fingerprint": "a0bd53f1772e33bd0465c956c69c89c1c604280626aed846af498a174645843c",
+      "reason": "Exact added line contains an official SNV standard catalogue URL; EN standard number and edition are not a personal identifier. No generic pattern exemption.",
+      "reviewed_by": "Codex technical review, 2026-12-15; subject to maintainer merge approval",
+      "source": "https://github.com/erikgustafsson/en-301-549-resources-and-eaa-monitoring-testing/pull/135"
+    },
+    {
+      "fingerprint": "2d9bfafd1903c519abd54381f6d3b2a9d3f6f7287b36817b2029c220fe6ad101",
+      "reason": "Exact added line contains an official SNV standard catalogue URL; EN standard number and edition are not a personal identifier. No generic pattern exemption.",
+      "reviewed_by": "Codex technical review, 2026-12-15; subject to maintainer merge approval",
+      "source": "https://github.com/erikgustafsson/en-301-549-resources-and-eaa-monitoring-testing/pull/135"
+    },
+    {
+      "fingerprint": "beecc885573f448d9c36bfb95f0039b09db79078063cea999d8ed16365d8e652",
+      "reason": "Exact added line contains an official SNV standard catalogue URL; EN standard number and edition are not a personal identifier. No generic pattern exemption.",
+      "reviewed_by": "Codex technical review, 2026-12-15; subject to maintainer merge approval",
+      "source": "https://github.com/erikgustafsson/en-301-549-resources-and-eaa-monitoring-testing/pull/135"
+    },
+    {
+      "fingerprint": "62c9e9714d2f5dd142557b0e9d04956e06a1afdd7ae46ac918f100b7e71f3c5b",
+      "reason": "Exact added line contains an official SNV standard catalogue URL; EN standard number and edition are not a personal identifier. No generic pattern exemption.",
+      "reviewed_by": "Codex technical review, 2026-12-15; subject to maintainer merge approval",
+      "source": "https://github.com/erikgustafsson/en-301-549-resources-and-eaa-monitoring-testing/pull/135"
+    },
+    {
+      "fingerprint": "28ef72c677ae99911311e622152c2d6665e2a98894806c74899324dcb2c46ff6",
+      "reason": "Exact added line contains an official SNV standard catalogue URL; EN standard number and edition are not a personal identifier. No generic pattern exemption.",
+      "reviewed_by": "Codex technical review, 2026-12-15; subject to maintainer merge approval",
+      "source": "https://github.com/erikgustafsson/en-301-549-resources-and-eaa-monitoring-testing/pull/135"
+    },
+    {
+      "fingerprint": "86b6f0208d97d6a74d9c12a4366326254744d7b3107d290bfea14170b0da0acc",
+      "reason": "Exact added line contains an official SNV standard catalogue URL; EN standard number and edition are not a personal identifier. No generic pattern exemption.",
+      "reviewed_by": "Codex technical review, 2026-12-15; subject to maintainer merge approval",
+      "source": "https://github.com/erikgustafsson/en-301-549-resources-and-eaa-monitoring-testing/pull/135"
+    },
+    {
+      "fingerprint": "9824826b4cc82320fabcac033532d779da7364135f885505ba19b363d56cd7ec",
+      "reason": "Exact added line contains an official SNV standard catalogue URL; EN standard number and edition are not a personal identifier. No generic pattern exemption.",
+      "reviewed_by": "Codex technical review, 2026-12-15; subject to maintainer merge approval",
+      "source": "https://github.com/erikgustafsson/en-301-549-resources-and-eaa-monitoring-testing/pull/135"
+    },
+    {
+      "fingerprint": "dab23dbc82004732399c7542bf4971d0b58071bdd5850bc818b8aa3ea2387f58",
+      "reason": "Exact added line contains an official SNV standard catalogue URL; EN standard number and edition are not a personal identifier. No generic pattern exemption.",
+      "reviewed_by": "Codex technical review, 2026-12-15; subject to maintainer merge approval",
+      "source": "https://github.com/erikgustafsson/en-301-549-resources-and-eaa-monitoring-testing/pull/135"
+    },
+    {
+      "fingerprint": "4937cfd37d38b16f1413b2a0c9113ebadeec5d438b77dac7dd222489426ee364",
+      "reason": "Exact added line contains an official SNV standard catalogue URL; EN standard number and edition are not a personal identifier. No generic pattern exemption.",
+      "reviewed_by": "Codex technical review, 2026-12-15; subject to maintainer merge approval",
+      "source": "https://github.com/erikgustafsson/en-301-549-resources-and-eaa-monitoring-testing/pull/135"
+    },
+    {
+      "fingerprint": "86f4cb7b7420729a637a71f6e77a49c283a68932ca71f14d519c2e910d736b12",
+      "reason": "Exact added line contains an official SNV standard catalogue URL; EN standard number and edition are not a personal identifier. No generic pattern exemption.",
+      "reviewed_by": "Codex technical review, 2026-12-15; subject to maintainer merge approval",
+      "source": "https://github.com/erikgustafsson/en-301-549-resources-and-eaa-monitoring-testing/pull/135"
+    }
+  ]
 }
