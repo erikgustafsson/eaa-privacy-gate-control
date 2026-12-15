@@ -3,7 +3,7 @@
   "check_name": "EAA Privacy Gate",
   "runtime_sha256": {
     "scanner.py": "7666ebd727d1eda4552df689fc9f920fa02398d89ea059fb5c3d62a6b1957c90",
-    "policy.json": "04d3dc2055a0b01373a21fa5bbd92d66ef3f9c0e74239b6009e701a3db967543",
+    "policy.json": "15ce343531641dd2b8c6534f3569911bbf8deb0cb026721026e1e40b69fa238c",
     "pptx_reader.py": "63d33e9428bb9df41b07f7f860a5db853a1921196ac41992dd8f004b8d9d8152",
     "icc_reader.py": "9483ebc52ede9cf4a5aa194566d4c633a506e27a64a46d119179d1920eea18e7"
   },

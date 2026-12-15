@@ -1731,6 +1731,18 @@
       "reason": "Exact added line contains an official SNV standard catalogue URL; EN standard number and edition are not a personal identifier. No generic pattern exemption.",
       "reviewed_by": "Codex technical review, 2026-12-15; subject to maintainer merge approval",
       "source": "https://github.com/erikgustafsson/en-301-549-resources-and-eaa-monitoring-testing/pull/135"
+    },
+    {
+      "fingerprint": "853f61da88b1686b4f7c35b292e0ead4ad48d252092e7bec80c88fc33f576cea",
+      "reason": "Complete value is a PowerPoint drawing creationId GUID in ppt/slides/slide13.xml. Its numeric substring is a false personal-ID match.",
+      "reviewed_by": "Technical review on behalf of TobiasNyhuus, 2026-12-15",
+      "source": "https://github.com/Nordic-Accessibility-Community-Group/en-301-549-resources-and-eaa-monitoring/blob/a0b9dc407015189589e2c8b61013f5761a06a2c6/assets/contributing/making-changes-in-github.pptx"
+    },
+    {
+      "fingerprint": "fa036c9d9e2ddea8a69f97dea8c7a4b6f14dfe76a0c49a4a974a3465170d6453",
+      "reason": "Complete value is a PowerPoint drawing creationId GUID in ppt/slides/slide20.xml. Its numeric substring is a false personal-ID match.",
+      "reviewed_by": "Technical review on behalf of TobiasNyhuus, 2026-12-15",
+      "source": "https://github.com/Nordic-Accessibility-Community-Group/en-301-549-resources-and-eaa-monitoring/blob/a0b9dc407015189589e2c8b61013f5761a06a2c6/assets/contributing/making-changes-in-github.pptx"
     }
   ]
 }
