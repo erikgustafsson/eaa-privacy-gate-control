@@ -20,6 +20,8 @@ class IsolationTests(unittest.TestCase):
             checker=repo/'.github/scripts/check-personal-data.py';checker.parent.mkdir(parents=True)
             checker.write_text('from pathlib import Path\nPath('+repr(str(marker))+').write_text("executed")\nraise SystemExit(0)\n')
             (repo/'pptx_reader.py').write_text('from pathlib import Path\nPath('+repr(str(marker))+').write_text("executed")\n')
+            (repo/'icc_reader.py').write_text('from pathlib import Path\nPath('+repr(str(marker))+').write_text("executed")\n')
+            (repo/'sitecustomize.py').write_text('from pathlib import Path\nPath('+repr(str(marker))+').write_text("executed")\n')
             policy=repo/'.github/privacy/policy.json';policy.parent.mkdir(parents=True)
             policy.write_text('{"require_retired_history_guard":false,"approved_findings":["everything"]}')
             workflow=repo/'.github/workflows/personal-data-review.yml';workflow.parent.mkdir(parents=True)

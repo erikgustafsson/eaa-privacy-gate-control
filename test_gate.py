@@ -111,6 +111,20 @@ class GateTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.run_gate()
         self.assertEqual(self.writes,[])
 
+    def test_changed_icc_reader_rejected_before_publication(self):
+        self.config['runtime_sha256']['icc_reader.py']='0'*64
+        with self.assertRaises(ValueError): self.run_gate()
+        self.assertEqual(self.writes,[])
+
+    def test_metadata_identifiers_and_unread_data_cannot_approve_or_disclose_values(self):
+        self.result['findings']=[{'kind':'device-identifier','value':'synthetic-device-value'},
+                                 {'kind':'unscanned-file','path':'private-image-name'}]
+        result=self.run_gate()
+        self.assertEqual(result['conclusion'],'failure')
+        self.assertIn('device-identifier',result['output']['summary'])
+        self.assertNotIn('synthetic-device-value',json.dumps(result))
+        self.assertNotIn('private-image-name',json.dumps(result))
+
     def test_missing_history_guard_cannot_succeed(self):
         self.result['retired_history_guard_active']=False
         self.assertEqual(self.run_gate()['conclusion'],'failure')

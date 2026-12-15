@@ -1,5 +1,6 @@
 """Bounded, local-only PPTX text/image inspection. Never print document content."""
 import io
+import importlib.util
 import os
 import pathlib
 import posixpath
@@ -31,6 +32,7 @@ MAX_PIXELS = 16_000_000
 MAX_TOTAL_PIXELS = 64_000_000
 MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 MAX_OCR_BYTES = 512 * 1024
+MAX_TOTAL_ICC_BYTES = 4 * 1024 * 1024
 OCR_TIMEOUT_SECONDS = 20
 TOTAL_TIMEOUT_SECONDS = 60
 SAFE_PATH = '/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin'
@@ -45,7 +47,13 @@ _CODES = frozenset({
     'unsupported-relationship', 'external-image', 'missing-part',
     'invalid-image', 'unsupported-image', 'ocr-unavailable', 'ocr-failed',
     'ocr-output-limit', 'ocr-empty', 'timeout', 'unreadable-package',
+    'invalid-icc', 'unsupported-icc', 'unsupported-icc-tag',
 })
+
+# Resolve only the helper next to this pinned controller, including under -I.
+_icc_spec = importlib.util.spec_from_file_location('trusted_icc_reader', pathlib.Path(__file__).with_name('icc_reader.py'))
+_icc = importlib.util.module_from_spec(_icc_spec)
+_icc_spec.loader.exec_module(_icc)
 
 
 class IncompletePptx(Exception):
@@ -362,7 +370,7 @@ def _validate_png_stream(chunks, width, height, depth, colour, interlace, deadli
         _fail('invalid-image')
 
 
-def _image_dimensions(data, image_type, deadline=None):
+def _image_dimensions(data, image_type, deadline=None, metadata=None):
     if deadline is None:
         deadline = time.monotonic() + TOTAL_TIMEOUT_SECONDS
     if image_type == 'png':
@@ -399,14 +407,27 @@ def _image_dimensions(data, image_type, deadline=None):
             if kind in (b'acTL', b'fcTL', b'fdAT'):
                 _fail('unsupported-image')
             allowed = {b'IHDR', b'PLTE', b'IDAT', b'IEND', b'cHRM', b'gAMA',
-                       b'sRGB', b'sBIT', b'tRNS', b'pHYs', b'bKGD', b'hIST', b'tIME'}
-            # Text, Exif, compressed ICC profiles and unknown ancillary
-            # payloads are not covered by visual OCR and must fail closed.
+                       b'sRGB', b'sBIT', b'tRNS', b'pHYs', b'bKGD', b'hIST', b'tIME', b'iCCP'}
+            # ICC is separately parsed; other unparsed metadata remains blocked.
             if kind not in allowed:
                 _fail('unsupported-image')
             if kind in seen_chunks and kind != b'IDAT':
                 _fail('invalid-image')
             seen_chunks.add(kind)
+            if kind == b'iCCP':
+                if image_data or b'PLTE' in seen_chunks or b'sRGB' in seen_chunks:
+                    _fail('invalid-image')
+                try:
+                    profile = _icc.read_iccp(payload, colour, deadline)
+                except _icc.IncompleteIcc as error:
+                    _fail(error.code)
+                if metadata is None:
+                    if profile['unread']:
+                        _fail('unsupported-icc')
+                else:
+                    metadata.append(profile)
+            elif kind == b'sRGB' and b'iCCP' in seen_chunks:
+                _fail('invalid-image')
             fixed_sizes = {b'cHRM': 32, b'gAMA': 4, b'sRGB': 1, b'pHYs': 9, b'tIME': 7}
             if kind in fixed_sizes and size != fixed_sizes[kind]:
                 _fail('invalid-image')
@@ -562,8 +583,8 @@ def _tesseract_ocr(data, image_type, timeout):
                     process.stdout.close()
 
 
-def extract_pptx(data, ocr=None):
-    """Return (part name, text) pairs or fail closed with a fixed-code exception.
+def inspect_pptx(data, ocr=None):
+    """Return text, identifiers and blocking unread locations separately.
 
     ``ocr`` is an optional trusted callback accepting (bytes, 'png'|'jpeg',
     timeout_seconds) and returning str. No package code or external URL is run.
@@ -574,8 +595,8 @@ def extract_pptx(data, ocr=None):
         required = ('[Content_Types].xml', '_rels/.rels', 'ppt/presentation.xml')
         if any(name not in parts for name in required):
             _fail('invalid-package')
-        xml_parts, images = {}, []
-        total_pixels = total_elements = 0
+        xml_parts, images, profiles = {}, [], []
+        total_pixels = total_elements = total_icc_bytes = 0
         for name, content in sorted(parts.items()):
             _deadline_check(deadline)
             lower = name.lower()
@@ -591,9 +612,15 @@ def extract_pptx(data, ocr=None):
                 if len(images) >= MAX_IMAGES:
                     _fail('resource-limit')
                 image_type = 'png' if extension == 'png' else 'jpeg'
-                total_pixels += _image_dimensions(content, image_type, deadline)
+                image_profiles = []
+                total_pixels += _image_dimensions(content, image_type, deadline, image_profiles)
                 if total_pixels > MAX_TOTAL_PIXELS:
                     _fail('resource-limit')
+                for profile in image_profiles:
+                    total_icc_bytes += profile['decompressed_bytes']
+                    if total_icc_bytes > MAX_TOTAL_ICC_BYTES:
+                        _fail('resource-limit')
+                    profiles.append((name, profile))
                 images.append((name, content, image_type))
             else:
                 _fail('unsupported-part')
@@ -601,7 +628,7 @@ def extract_pptx(data, ocr=None):
         for name, root in xml_parts.items():
             if name.lower().endswith('.rels'):
                 _relationships(name, root, parts)
-        output, output_bytes = [], 0
+        output, identifiers, unread, output_bytes = [], [], [], 0
 
         def append_text(chunks, text):
             nonlocal output_bytes
@@ -631,29 +658,57 @@ def extract_pptx(data, ocr=None):
                     append_text(chunks, value)
             if chunks:
                 output.append((name, '\n'.join(chunks)))
+        for name, profile in profiles:
+            for location, text in profile['texts']:
+                chunks = []
+                append_text(chunks, text)
+                if chunks:
+                    output.append((name + '::icc/' + location, '\n'.join(chunks)))
+            for location, value in profile['identifiers']:
+                chunks = []
+                append_text(chunks, value)
+                identifiers.append((name + '::icc/' + location, '\n'.join(chunks)))
+            for location, code in profile['unread']:
+                if code not in _CODES:
+                    _fail('unsupported-icc')
+                unread.append((name + '::icc/' + location, code))
         recognize = _tesseract_ocr if ocr is None else ocr
         for name, content, image_type in images:
             _deadline_check(deadline)
             timeout = min(OCR_TIMEOUT_SECONDS, deadline - time.monotonic())
             try:
                 text = recognize(content, image_type, timeout)
-            except IncompletePptx:
-                raise
+            except IncompletePptx as error:
+                unread.append((name, error.code))
+                continue
             except Exception:
-                _fail('ocr-failed')
+                unread.append((name, 'ocr-failed'))
+                continue
             _deadline_check(deadline)
             if not isinstance(text, str):
-                _fail('ocr-failed')
+                unread.append((name, 'ocr-failed'))
+                continue
             if not text.strip():
-                _fail('ocr-empty')
+                unread.append((name, 'ocr-empty'))
+                continue
             if len(text.encode('utf-8')) > MAX_OCR_BYTES:
-                _fail('ocr-output-limit')
+                unread.append((name, 'ocr-output-limit'))
+                continue
             chunks = []
             append_text(chunks, text)
             output.append((name, '\n'.join(chunks)))
         _deadline_check(deadline)
-        return output
+        return {'segments': output, 'identifiers': identifiers, 'unread': unread,
+                'icc_profiles': len(profiles)}
     except IncompletePptx:
         raise
     except Exception:
         _fail('unreadable-package')
+
+
+def extract_pptx(data, ocr=None):
+    """Compatibility reader: never silently return an incomplete extraction."""
+    report = inspect_pptx(data, ocr=ocr)
+    if report['unread']:
+        _fail(report['unread'][0][1])
+    return report['segments']

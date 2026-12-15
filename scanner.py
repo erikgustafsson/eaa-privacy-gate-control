@@ -119,8 +119,8 @@ def scan(repo, base, head, policy):
                 try:
                     if new is None:
                         raise _pptx.IncompletePptx('resource-limit')
-                    segments = _pptx.extract_pptx(new)
-                    for part, text in segments:
+                    inspection = _pptx.inspect_pptx(new)
+                    for part, text in inspection['segments']:
                         for n, line in enumerate(text.splitlines(), 1):
                             before = len(findings)
                             inspect(line, path + '::pptx/' + part, commit, n)
@@ -128,6 +128,18 @@ def scan(repo, base, head, policy):
                             for finding in findings[before:]:
                                 finding['file_id'] = digest(path)[:12]
                                 finding['part_id'] = digest(part)[:12]
+                    for part, value in inspection['identifiers']:
+                        key = fingerprint('device-identifier', path + '::pptx/' + part, value)
+                        if key not in allowed:
+                            findings.append({'kind': 'device-identifier', 'commit': commit,
+                                             'file_id': digest(path)[:12],
+                                             'part_id': digest(part)[:12], 'fingerprint': key})
+                    for part, code in inspection['unread']:
+                        if code not in _pptx._CODES:
+                            raise _pptx.IncompletePptx('unreadable-package')
+                        findings.append({'kind': 'unscanned-file', 'commit': commit,
+                                         'file_id': digest(path)[:12],
+                                         'part_id': digest(part)[:12], 'reason': code})
                 except _pptx.IncompletePptx as error:
                     findings.append({'kind': 'unscanned-file', 'commit': commit,
                                      'file_id': digest(path)[:12], 'reason': error.code})

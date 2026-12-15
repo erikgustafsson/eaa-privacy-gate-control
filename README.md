@@ -104,14 +104,14 @@ never executed.
 The trusted workflows use Ubuntu 24.04 and pinned Ubuntu packages for Tesseract
 5.3.4 and its language data, installed before the App key is exposed. Source:
 [Ubuntu OCR package](https://packages.ubuntu.com/en/noble/tesseract-ocr).
-The adjacent parser is included in runtime integrity checks and result versioning;
+The adjacent PPTX and ICC parsers are included in runtime integrity checks and result versioning;
 an identically named file in a candidate repository is never imported.
 
 Existing 2 MB input limits remain. Additional archive, XML, image pixel, output
 and timeout limits apply. Missing/failed OCR, an empty OCR result, malformed or
 encrypted content, unsupported media, external images, embedded objects, macros
 and exceeded limits produce `unscanned-file`; they cannot receive a clean result.
-Unparsed image metadata (including embedded ICC profiles), XML comments/processing
+Unparsed image metadata, unsupported ICC fields, XML comments/processing
 instructions and ZIP comments/trailing payloads also require review.
 Older `.ppt` and macro-enabled `.pptm` files remain unsupported. Decorative images
 without detectable text can therefore require manual review. OCR does not identify
@@ -119,6 +119,43 @@ faces or establish that every name is personal data. Existing signal heuristics
 and human review still apply; successful extraction is not a complete privacy audit.
 OCR reads rendered text, not data deliberately concealed inside pixel or image
 compression streams. This is not a steganography detector.
+
+### ICC metadata inside PNG images
+
+The reader separately inspects the PNG iCCP profile name and supported ICC v2/v4
+metadata, including every localized or legacy description and copyright string.
+It validates the bounded compressed stream, header, tag table, data extents,
+permitted exact aliases, numeric layouts and zero padding. Supported Apple display
+extensions include localized descriptions, gamma data and make/model metadata.
+Unknown tag/type pairs remain unread even when their text can be extracted.
+
+A populated device serial is reported as `device-identifier`, separately from
+unread locations reported as `unscanned-file`. These are review signals, not proof
+that an individual is identifiable. Neither is silently approved. Other readable
+metadata and image OCR are retained for review when a field remains unsupported.
+The compatibility text-only extraction API still rejects incomplete extraction.
+No profile-wide or filename exception is added, and source image/PPTX bytes are
+never rewritten or normalized.
+
+Each decoded profile is limited to 1 MiB, with a 4 MiB document-wide budget counting
+repeated profiles. Tag, localized-record, decoded-text and deadline limits apply.
+The trusted ICC helper is pinned and integrity-checked with the other runtime
+files; a candidate repository's helper cannot replace it.
+
+Live PR #112 contains two identical display profiles with a populated device serial
+field and an unresolved private `vcgp` payload. The current source investigation
+has not established a complete `vcgp` layout; it remains blocking. No presentation
+approval follows from reading the supported fields.
+
+Format evidence: [PNG iCCP](https://www.w3.org/TR/png/#11iCCP),
+[ICC v2](https://archive.color.org/specification/ICC.1-2001-04.pdf),
+[ICC v4](https://archive.color.org/specifications/ICC.1-2022-05.pdf), and the
+[ICC tag registry](https://registry.color.org/tag-signatures/).
+Apple private structures are documented by the public ColorSync SDK declarations
+`CMMakeAndModelType`, `CMVideoCardGammaType` and `CMNativeDisplayInfoType`.
+The [ICC project's own visualization code](https://github.com/InternationalColorConsortium/iccDEV/blob/909e26d47443bd5786667d7f6f1a431f9c10000b/Tools/CmdLine/IccProfileVisualize/iccProfileVisualize.cpp#L1921)
+also leaves Apple `vcgp` structure handling unimplemented; guesses about gamma
+provenance are not sufficient to approve its payload.
 
 Only categories, hashed locations and fingerprints are reported. Extracted text,
 images, original filenames and matched values are not written to check logs or

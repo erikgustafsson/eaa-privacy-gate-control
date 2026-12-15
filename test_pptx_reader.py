@@ -257,7 +257,8 @@ class PptxReaderTests(unittest.TestCase):
         for kind in (b'tEXt', b'zTXt', b'iTXt', b'eXIf', b'iCCP', b'zzZZ'):
             with self.subTest(kind=kind):
                 image = png(extra_chunks=[(kind, b'synthetic@example.invalid')])
-                self.assert_incomplete(pptx({'ppt/media/image.png': image}), 'unsupported-image')
+                expected = 'invalid-icc' if kind == b'iCCP' else 'unsupported-image'
+                self.assert_incomplete(pptx({'ppt/media/image.png': image}), expected)
 
     def test_jpeg_app_and_comment_metadata_before_or_after_scan_fail_closed(self):
         payload = b'synthetic@example.invalid'
