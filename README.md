@@ -78,6 +78,43 @@ The workflow verifies that its pinned controller commit is an ancestor of the
 controller main fetched at checkout before exposing the App key. An unmerged
 controller commit or an obsolete pin after squash merge fails this release gate.
 
+## GitHub review suggestions
+
+The scanner still flags email addresses in every new commit and changed file.
+The trusted App can clear just the email on line three of a single
+`Apply suggestion from @login` commit with one `Co-authored-by` trailer.
+The commit must have a valid GitHub signature. GitHub must associate the
+trailer address with the reviewer's account, and the credited name must match
+that account's name or login. This works for linked regular and GitHub
+`noreply` addresses. A public profile email is not required.
+
+The same GitHub account must have submitted the matching suggestion on this PR
+before the commit. The reviewer must differ from the PR opener and commit author.
+The controller checks the parent, file, original line range
+and complete replacement against the review comment. A signature or a copied
+credit alone cannot clear a finding. GitHub supplies the account link through
+[commit authors](https://docs.github.com/en/graphql/reference/commits) and
+[GitActor](https://docs.github.com/en/graphql/reference/git).
+The controller reads [review comments](https://docs.github.com/en/rest/pulls/comments)
+with the existing installation permissions. The scanner receives no token.
+
+GitHub can confirm that the address belongs to the credited account. Its API
+does not say whether the address was inserted automatically or typed into
+the same signed message. Another linked address for that reviewer can
+therefore qualify when all the other checks match.
+
+This covers one contiguous replacement in one modified file per suggestion
+commit. Batches, edited review comments, custom messages, stale parent commits and
+unmatched accounts still require review. The limit is ten candidate credits
+per scan and the first 300 review comments. Another open PR to main with the
+same head prevents the exception. Missing proof or an API error
+cannot produce a pass. A maintainer can keep the edit and use username-only
+credit in a replacement commit if the metadata cannot be verified.
+
+The gate never edits commits or hides an address already in Git history.
+Only a verified attribution email can be cleared. Other message findings and
+all file, document and retired-history checks still apply.
+
 ## Reviewed catalogue exceptions
 
 The December 2026 proposal adds ten unique fingerprints covering twelve false

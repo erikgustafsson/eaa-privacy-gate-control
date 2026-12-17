@@ -97,15 +97,20 @@ def scan(repo, base, head, policy):
     commits = git(repo, 'rev-list', '--reverse', head, '--not', base).decode().splitlines()
     if len(commits) > 2000:
         raise ValueError('Commit limit exceeded; manual complete review required')
-    def inspect(text, path, commit, line):
+    def inspect(text, path, commit, line, *, message=False):
         for kind in signals(text):
             key = fingerprint(kind, path, text)
             if key not in allowed:
-                findings.append({'kind': kind, 'commit': commit, 'file_id': digest(path)[:12], 'line': line, 'fingerprint': key})
+                finding = {'kind': kind, 'commit': commit, 'file_id': digest(path)[:12], 'line': line, 'fingerprint': key}
+                # The literal filename <commit-message> is also legal in Git.
+                # Only this call site can attest the origin of a message finding.
+                if message and kind == 'email-address':
+                    finding['origin'] = 'commit-message'
+                findings.append(finding)
     for commit in commits:
         message = git(repo, 'show', '-s', '--format=%B', commit).decode('utf-8', 'replace')
         for n, line in enumerate(message.splitlines(), 1):
-            inspect(line, '<commit-message>', commit, n)
+            inspect(line, '<commit-message>', commit, n, message=True)
         parents = git(repo, 'show', '-s', '--format=%P', commit).decode().split()
         parent = parents[0] if parents else None
         args = ['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', '-z', '--no-renames']
