@@ -3,6 +3,7 @@
 import argparse
 import datetime
 import hashlib
+import importlib.util
 import json
 import os
 import pathlib
@@ -14,6 +15,7 @@ import urllib.request
 
 CHECK_NAME = 'EAA Privacy Gate'
 ROOT = pathlib.Path(__file__).resolve().parent
+RUNTIME_FILES = ('scanner.py', 'pptx_reader.py', 'icc_reader.py', 'policy.json', 'review_credit.py')
 
 
 def sha(data):
@@ -21,7 +23,7 @@ def sha(data):
 
 
 def api(method, path, token, body=None):
-    if not path.startswith('/repos/'):
+    if not path.startswith('/repos/') and not (method == 'POST' and path == '/graphql'):
         raise ValueError('Endpoint not allowed')
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request('https://api.github.com' + path, data=data, method=method, headers={
@@ -37,16 +39,45 @@ def api(method, path, token, body=None):
 
 
 def check_version(base):
-    return 'eaa-gate:' + base + ':' + sha(b''.join((ROOT / name).read_bytes() for name in ('gate.py', 'scanner.py', 'pptx_reader.py', 'icc_reader.py', 'policy.json')))
+    return 'eaa-gate:' + base + ':' + sha(b''.join((ROOT / name).read_bytes() for name in ('gate.py', *RUNTIME_FILES)))
 
 
 def verify_runtime(config):
-    for name in ('scanner.py', 'pptx_reader.py', 'icc_reader.py', 'policy.json'):
+    for name in RUNTIME_FILES:
         if sha((ROOT / name).read_bytes()) != config['runtime_sha256'][name]:
             raise ValueError('Runtime integrity mismatch')
     policy = json.loads((ROOT / 'policy.json').read_text())
     if not policy.get('require_retired_history_guard') or not policy.get('retired_commit_sha256'):
         raise ValueError('History guard missing')
+
+
+def verify_credits(report, repo, repo_id, number, pr, request, token):
+    # Load only the pinned sibling after runtime verification. The scanner
+    # subprocess never receives the API token or any credential-bearing URL.
+    spec = importlib.util.spec_from_file_location('review_credit', ROOT/'review_credit.py')
+    credit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(credit)
+
+    def read(method, path, body=None):
+        if method == 'GET' and path.startswith('/repos/' + repo + '/'):
+            return request('GET', path, token)
+        if method == 'POST' and path == '/graphql' and body['query'] == credit.QUERY:
+            return request('POST', path, token, body)
+        raise ValueError('Unexpected attribution lookup')
+
+    opener_id = (pr.get('user') or {}).get('id')
+    checked = credit.verify(report, repo, repo_id, number, opener_id, read)
+    if checked['findings']:
+        return checked
+    # Checks attach to a SHA. Do not clear the last signal using evidence from
+    # just one PR if another open PR targets main with the same commit.
+    matching = []
+    for page in range(1, 11):
+        prs = read('GET', f'/repos/{repo}/pulls?state=open&base=main&per_page=100&page={page}')
+        matching.extend(p['number'] for p in prs if p['head']['sha'] == pr['head']['sha'])
+        if len(prs) < 100:
+            return checked if matching == [number] else report
+    return report
 
 
 def validate_snapshot(pr, full_name, repo_id):
@@ -127,6 +158,8 @@ def run_gate(config, repo, number, token, publish=False, request=api, scan=scan_
         check_id = created['id']
     try:
         report = scan(config, repo, number, base, head)
+        if report.get('findings') and report.get('retired_history_guard_active'):
+            report = verify_credits(report, repo, expected['repository_id'], number, pr, request, token)
         current = request('GET', route + f'/pulls/{number}', token)
         result = payload(report, stale=not unchanged(pr, current, repo, expected['repository_id']))
         if result['conclusion'] == 'success' and current['base']['sha'] != request('GET', route + '/git/ref/heads/main', token)['object']['sha']:
